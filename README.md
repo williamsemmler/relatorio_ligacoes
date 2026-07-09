@@ -122,5 +122,3 @@ Dividido em um módulo comum (parsing, formatação, gráficos, montagem de bloc
     ├── appscript_pdf_semanal.gs  # idem, semanal
     └── appscript_pdf_mensal.gs   # idem, mensal
 ```
-
-Os workflows n8n usam placeholders (`SUA_CREDENCIAL_MYSQL_ID`, `SEU_SPREADSHEET_ID`, etc.) no lugar de IDs de credencial, planilha e pasta reais — substitua pelos seus antes de importar.
