@@ -1,0 +1,379 @@
+{
+  "name": "rl05b - ligacoes - agendamento",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6,
+              "triggerAtMinute": 45
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        112,
+        -224
+      ],
+      "id": "cf939636-ef4d-49c0-b72c-ae5be280a4d8",
+      "name": "daily"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 6,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        112,
+        0
+      ],
+      "id": "2d61c86b-acd4-4025-bac4-87e708364b04",
+      "name": "weekly"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "months",
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        112,
+        224
+      ],
+      "id": "f8cbe5d3-ccc0-4348-81d0-2771e1e0d90e",
+      "name": "monthly"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "807013d8-7759-4067-9834-add5dfee165a",
+              "name": "periodo",
+              "value": "diario",
+              "type": "string"
+            },
+            {
+              "id": "0aafef27-4936-49b2-b504-328275577db9",
+              "name": "calldate_inicio",
+              "value": "={{ $now.minus({ days: 1 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "16398786-a671-4b70-86cc-c03cadce4448",
+              "name": "calldate_fim",
+              "value": "={{ $now.toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "b4a6979c-68c1-4809-a4b0-dad2e91a6b1c",
+              "name": "data_br",
+              "value": "={{ $now.minus({ days: 1 }).toFormat('dd/MM/yyyy') }}",
+              "type": "string"
+            },
+            {
+              "id": "eafb721b-bfae-4596-a21e-bfd0be1185e3",
+              "name": "data_iso",
+              "value": "={{ $now.minus({ days: 1 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "522307c7-00d4-42cd-b6b6-df4cf74a00b0",
+              "name": "tab_url",
+              "value": "https://docs.google.com/spreadsheets/d/SEU_SPREADSHEET_ID/edit?gid=SEU_GID_DIARIO#gid=SEU_GID_DIARIO",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        336,
+        -224
+      ],
+      "id": "f4799d09-58d1-49aa-8314-b05171e3d35f",
+      "name": "Parametros Diario"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "40fab1cc-c72e-4801-9930-719f634f4fc4",
+              "name": "periodo",
+              "value": "semanal",
+              "type": "string"
+            },
+            {
+              "id": "875851b3-ce17-4d7d-935e-32d7c74b3ac8",
+              "name": "calldate_inicio",
+              "value": "={{ $now.minus({ days: 7 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "e3c4a2f5-32a6-438a-a6f8-f72861a455bc",
+              "name": "calldate_fim",
+              "value": "={{ $now.toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "b3d465d6-6a63-4a59-bd37-e491e180ebec",
+              "name": "data_br",
+              "value": "={{ $now.minus({ days: 7 }).toFormat('dd/MM/yyyy') }} a {{ $now.minus({ days: 1 }).toFormat('dd/MM/yyyy') }}",
+              "type": "string"
+            },
+            {
+              "id": "40faf224-fd11-4102-a30c-8b97fd157983",
+              "name": "data_iso",
+              "value": "={{ $now.minus({ days: 7 }).toFormat('yyyy-MM-dd') }}_{{ $now.minus({ days: 1 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "7c576786-a07f-4f8c-9605-f0e3706167dc",
+              "name": "tab_url",
+              "value": "https://docs.google.com/spreadsheets/d/SEU_SPREADSHEET_ID/edit?gid=SEU_GID_SEMANAL#gid=SEU_GID_SEMANAL",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        336,
+        0
+      ],
+      "id": "a6e42768-a2d1-4210-9a93-51c337244fc5",
+      "name": "Parametros Semanal"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c4e06c5f-b676-4490-8cb5-a8a804130d12",
+              "name": "periodo",
+              "value": "mensal",
+              "type": "string"
+            },
+            {
+              "id": "14ed2513-57c2-4224-b33c-6ac0510a91b3",
+              "name": "calldate_inicio",
+              "value": "={{ $now.startOf('month').minus({ months: 1 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "c66c3dbf-b77d-4101-9c2b-ce92076a17e5",
+              "name": "calldate_fim",
+              "value": "={{ $now.startOf('month').toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "caf7d31b-bb7c-47d3-8af6-adc9984c62cf",
+              "name": "data_br",
+              "value": "={{ $now.startOf('month').minus({ months: 1 }).toFormat('dd/MM/yyyy') }} a {{ $now.startOf('month').minus({ days: 1 }).toFormat('dd/MM/yyyy') }}",
+              "type": "string"
+            },
+            {
+              "id": "aef35971-3fa3-4ad6-9ff7-b56ccb0c0f9f",
+              "name": "data_iso",
+              "value": "={{ $now.startOf('month').minus({ months: 1 }).toFormat('yyyy-MM-dd') }}_{{ $now.startOf('month').minus({ days: 1 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "37212e96-b298-401c-97bb-a90dac09eda6",
+              "name": "tab_url",
+              "value": "https://docs.google.com/spreadsheets/d/SEU_SPREADSHEET_ID/edit?gid=SEU_GID_MENSAL#gid=SEU_GID_MENSAL",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        336,
+        224
+      ],
+      "id": "c224817f-6bd8-45c9-acb0-e547933b102b",
+      "name": "Parametros Mensal"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "SEU_WORKFLOW_ID_NUCLEO",
+          "mode": "list",
+          "cachedResultName": "rl05a - ligacoes - nucleo de extracao e envio"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        -224
+      ],
+      "id": "81839b6a-fed6-41c3-9c4c-58c34edd3d0b",
+      "name": "Executar nucleo (diario)",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "SEU_WORKFLOW_ID_NUCLEO",
+          "mode": "list",
+          "cachedResultName": "rl05a - ligacoes - nucleo de extracao e envio"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        0
+      ],
+      "id": "6f1199ba-4019-4962-83d1-ee1a9ad2f023",
+      "name": "Executar nucleo (semanal)",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "SEU_WORKFLOW_ID_NUCLEO",
+          "mode": "list",
+          "cachedResultName": "rl05a - ligacoes - nucleo de extracao e envio"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        224
+      ],
+      "id": "4f5a1aef-8976-48cb-8f19-a2f4912fe25c",
+      "name": "Executar nucleo (mensal)",
+      "retryOnFail": true
+    }
+  ],
+  "connections": {
+    "daily": {
+      "main": [
+        [
+          {
+            "node": "Parametros Diario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "weekly": {
+      "main": [
+        [
+          {
+            "node": "Parametros Semanal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "monthly": {
+      "main": [
+        [
+          {
+            "node": "Parametros Mensal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parametros Diario": {
+      "main": [
+        [
+          {
+            "node": "Executar nucleo (diario)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parametros Semanal": {
+      "main": [
+        [
+          {
+            "node": "Executar nucleo (semanal)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parametros Mensal": {
+      "main": [
+        [
+          {
+            "node": "Executar nucleo (mensal)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "akaImKErHyzNLJa6",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true
+  },
+  "versionId": "e90a1c60-e409-4a02-aa09-367153fe53f7",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f5a9c31f3b685e38bd1e57068c523fe757e2193378bf47d59177595a713027ab"
+  },
+  "id": "15b75233592d4b82",
+  "tags": []
+}

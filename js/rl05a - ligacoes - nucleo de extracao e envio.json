@@ -1,0 +1,683 @@
+{
+  "name": "rl05a - ligacoes - nucleo de extracao e envio",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        5936,
+        608
+      ],
+      "id": "a5af3f07-d321-4cce-b74f-4ab35aa41400",
+      "name": "Início"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "delete",
+        "documentId": {
+          "__rl": true,
+          "value": "1Czmv15I2Kt46A9mhLuUBRFasL0sCOBUi23mso9BamvU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "={{ $json.tab_url }}",
+          "mode": "url"
+        },
+        "numberToDelete": 2
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        6160,
+        608
+      ],
+      "id": "62132bac-26df-4114-8655-c1a8ba9ae266",
+      "name": "Apagar linhas anteriores",
+      "credentials": {
+        "googleApi": {
+          "id": "SUA_CREDENCIAL_GOOGLE_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ============================================================\n-- QUERY 1 — Resumo Geral por Setor\n-- Nó n8n: \"Resumo Geral\"\n-- Uma linha por (setor, tipo) com totais, atendidas, não\n-- atendidas e média de fala.\n-- ============================================================\nSELECT\n  setor,\n  tipo,\n  COUNT(*)                                                  AS total,\n  SUM(resultado = 'ATENDIDA')                               AS atendidas,\n  SUM(resultado = 'NAO_ATENDIDA')                           AS nao_atendidas,\n  ROUND(AVG(CASE WHEN resultado = 'ATENDIDA' THEN billsec END), 0) AS media_fala_seg\nFROM (\n\n  SELECT\n    CASE WHEN ramal REGEXP '^1' THEN 'suporte'\n         WHEN ramal REGEXP '^5' THEN 'noc' END AS setor,\n    tipo, resultado, billsec\n  FROM (\n\n    -- ── ENTRADA ──────────────────────────────────────────────\n    SELECT\n      linkedid,\n      MIN(calldate)                                                              AS horario,\n      COALESCE(\n        SUBSTRING(SUBSTRING_INDEX(\n          MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n                   THEN dstchannel END), '@', 1), 7),\n        SUBSTRING(SUBSTRING_INDEX(MAX(dstchannel), '@', 1), 7)\n      )                                                                        AS ramal,\n      'ENTRADA'                                                                  AS tipo,\n      CASE WHEN SUM(disposition = 'ANSWERED' AND billsec > 0) > 0\n           THEN 'ATENDIDA' ELSE 'NAO_ATENDIDA' END                             AS resultado,\n      MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n               THEN billsec ELSE 0 END)                                        AS billsec\n    FROM cdr\n    WHERE calldate  >= '{{ $('Início').first().json.calldate_inicio }}'\n      AND calldate   < '{{ $('Início').first().json.calldate_fim }}'\n      AND dcontext   = 'ext-queues'\n      AND dstchannel REGEXP '^Local/[15][0-9]{3}@'\n    GROUP BY linkedid\n\n    UNION ALL\n\n    -- ── SAÍDA ────────────────────────────────────────────────\n    SELECT\n      linkedid, MIN(calldate), src, 'SAIDA',\n      CASE WHEN SUM(disposition = 'ANSWERED' AND billsec > 0) > 0\n           THEN 'ATENDIDA' ELSE 'NAO_ATENDIDA' END,\n      MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n               THEN billsec ELSE 0 END)\n    FROM cdr\n    WHERE calldate >= '{{ $('Início').first().json.calldate_inicio }}'\n      AND calldate  < '{{ $('Início').first().json.calldate_fim }}'\n      AND dcontext  = 'from-internal'\n      AND src        REGEXP '^[15][0-9]{3}$'\n      AND dst    NOT REGEXP '^[0-9]{1,5}$'\n    GROUP BY linkedid, src\n\n    UNION ALL\n\n    -- ── INTERNO ──────────────────────────────────────────────\n    SELECT\n      linkedid, MIN(calldate), src, 'INTERNO',\n      CASE WHEN SUM(disposition = 'ANSWERED' AND billsec > 0) > 0\n           THEN 'ATENDIDA' ELSE 'NAO_ATENDIDA' END,\n      MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n               THEN billsec ELSE 0 END)\n    FROM cdr\n    WHERE calldate >= '{{ $('Início').first().json.calldate_inicio }}'\n      AND calldate  < '{{ $('Início').first().json.calldate_fim }}'\n      AND dcontext  = 'from-internal'\n      AND src        REGEXP '^[15][0-9]{3}$'\n      AND dst        REGEXP '^[0-9]{4}$'\n    GROUP BY linkedid, src\n\n  ) base\n  WHERE ramal REGEXP '^[15][0-9]{3}$'\n\n) x\nGROUP BY setor, tipo\nORDER BY setor, FIELD(tipo, 'ENTRADA', 'SAIDA', 'INTERNO');",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        6384,
+        608
+      ],
+      "id": "12ede397-1153-4c9d-92a7-332268924845",
+      "name": "Resumo Geral",
+      "executeOnce": true,
+      "retryOnFail": true,
+      "credentials": {
+        "mySql": {
+          "id": "SUA_CREDENCIAL_MYSQL_ID",
+          "name": "asterisk-cdr"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ============================================================\n-- QUERY 2 — Volume por Hora e Setor\n-- Nó n8n: \"Por Hora\"\n-- Uma linha por (setor, hora) com total e subtotal por tipo.\n-- ============================================================\nSELECT\n  setor,\n  hora,\n  COUNT(*)                            AS total,\n  SUM(tipo = 'ENTRADA')               AS entrada,\n  SUM(tipo = 'SAIDA')                 AS saida,\n  SUM(tipo = 'INTERNO')               AS interno\nFROM (\n\n  SELECT\n    CASE WHEN ramal REGEXP '^1' THEN 'suporte'\n         WHEN ramal REGEXP '^5' THEN 'noc' END AS setor,\n    HOUR(horario) AS hora, tipo\n  FROM (\n\n    SELECT\n      linkedid,\n      MIN(calldate)                                                              AS horario,\n      COALESCE(\n        SUBSTRING(SUBSTRING_INDEX(\n          MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n                   THEN dstchannel END), '@', 1), 7),\n        SUBSTRING(SUBSTRING_INDEX(MAX(dstchannel), '@', 1), 7)\n      )                                                                        AS ramal,\n      'ENTRADA'                                                                  AS tipo\n    FROM cdr\n    WHERE calldate  >= '{{ $('Início').first().json.calldate_inicio }}'\n      AND calldate   < '{{ $('Início').first().json.calldate_fim }}'\n      AND dcontext   = 'ext-queues'\n      AND dstchannel REGEXP '^Local/[15][0-9]{3}@'\n    GROUP BY linkedid\n\n    UNION ALL\n\n    SELECT linkedid, MIN(calldate), src, 'SAIDA'\n    FROM cdr\n    WHERE calldate >= '{{ $('Início').first().json.calldate_inicio }}'\n      AND calldate  < '{{ $('Início').first().json.calldate_fim }}'\n      AND dcontext  = 'from-internal'\n      AND src        REGEXP '^[15][0-9]{3}$'\n      AND dst    NOT REGEXP '^[0-9]{1,5}$'\n    GROUP BY linkedid, src\n\n    UNION ALL\n\n    SELECT linkedid, MIN(calldate), src, 'INTERNO'\n    FROM cdr\n    WHERE calldate >= '{{ $('Início').first().json.calldate_inicio }}'\n      AND calldate  < '{{ $('Início').first().json.calldate_fim }}'\n      AND dcontext  = 'from-internal'\n      AND src        REGEXP '^[15][0-9]{3}$'\n      AND dst        REGEXP '^[0-9]{4}$'\n    GROUP BY linkedid, src\n\n  ) base\n  WHERE ramal REGEXP '^[15][0-9]{3}$'\n\n) t\nGROUP BY setor, hora\nORDER BY setor, hora;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        6608,
+        608
+      ],
+      "id": "7324406e-120f-4b74-92d5-fba845becefb",
+      "name": "Por Hora",
+      "executeOnce": true,
+      "retryOnFail": true,
+      "credentials": {
+        "mySql": {
+          "id": "SUA_CREDENCIAL_MYSQL_ID",
+          "name": "asterisk-cdr"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ============================================================\n-- QUERY 3 — Por Ramal\n-- Nó n8n: \"Por Ramal\"\n-- Uma linha por ramal com totais separados por tipo.\n-- O setor é derivado no Code Node a partir do 1º dígito do ramal.\n-- ============================================================\nSELECT\n  ramal,\n  COUNT(*)                                                        AS total,\n\n  SUM(tipo = 'ENTRADA')                                           AS entrada_total,\n  SUM(tipo = 'ENTRADA' AND resultado = 'ATENDIDA')               AS entrada_atendidas,\n  SUM(tipo = 'ENTRADA' AND resultado = 'NAO_ATENDIDA')           AS entrada_nao_atendidas,\n  ROUND(AVG(CASE WHEN tipo = 'ENTRADA'\n                  AND resultado = 'ATENDIDA' THEN billsec END), 0) AS entrada_media_fala_seg,\n\n  SUM(tipo = 'SAIDA')                                             AS saida_total,\n  SUM(tipo = 'SAIDA' AND resultado = 'ATENDIDA')                 AS saida_atendidas,\n  SUM(tipo = 'SAIDA' AND resultado = 'NAO_ATENDIDA')             AS saida_nao_atendidas,\n  ROUND(AVG(CASE WHEN tipo = 'SAIDA'\n                  AND resultado = 'ATENDIDA' THEN billsec END), 0) AS saida_media_fala_seg,\n\n  SUM(tipo = 'INTERNO')                                           AS interno_total,\n  SUM(tipo = 'INTERNO' AND resultado = 'ATENDIDA')               AS interno_atendidas,\n  ROUND(AVG(CASE WHEN tipo = 'INTERNO'\n                  AND resultado = 'ATENDIDA' THEN billsec END), 0) AS interno_media_fala_seg\n\nFROM (\n\n  SELECT\n    linkedid,\n    SUBSTRING(SUBSTRING_INDEX(\n      MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n               THEN dstchannel END), '@', 1), 7)                 AS ramal,\n    'ENTRADA'                                                      AS tipo,\n    CASE WHEN SUM(disposition = 'ANSWERED' AND billsec > 0) > 0\n         THEN 'ATENDIDA' ELSE 'NAO_ATENDIDA' END                 AS resultado,\n    MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n             THEN billsec ELSE 0 END)                            AS billsec\n  FROM cdr\n  WHERE calldate  >= '{{ $('Início').first().json.calldate_inicio }}'\n    AND calldate   < '{{ $('Início').first().json.calldate_fim }}'\n    AND dcontext   = 'ext-queues'\n    AND dstchannel REGEXP '^Local/[15][0-9]{3}@'\n  GROUP BY linkedid\n\n  UNION ALL\n\n  SELECT linkedid, src, 'SAIDA',\n    CASE WHEN SUM(disposition = 'ANSWERED' AND billsec > 0) > 0\n         THEN 'ATENDIDA' ELSE 'NAO_ATENDIDA' END,\n    MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n             THEN billsec ELSE 0 END)\n  FROM cdr\n  WHERE calldate >= '{{ $('Início').first().json.calldate_inicio }}'\n    AND calldate  < '{{ $('Início').first().json.calldate_fim }}'\n    AND dcontext  = 'from-internal'\n    AND src        REGEXP '^[15][0-9]{3}$'\n    AND dst    NOT REGEXP '^[0-9]{1,5}$'\n  GROUP BY linkedid, src\n\n  UNION ALL\n\n  SELECT linkedid, src, 'INTERNO',\n    CASE WHEN SUM(disposition = 'ANSWERED' AND billsec > 0) > 0\n         THEN 'ATENDIDA' ELSE 'NAO_ATENDIDA' END,\n    MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n             THEN billsec ELSE 0 END)\n  FROM cdr\n  WHERE calldate >= '{{ $('Início').first().json.calldate_inicio }}'\n    AND calldate  < '{{ $('Início').first().json.calldate_fim }}'\n    AND dcontext  = 'from-internal'\n    AND src        REGEXP '^[15][0-9]{3}$'\n    AND dst        REGEXP '^[0-9]{4}$'\n  GROUP BY linkedid, src\n\n) base\nWHERE ramal REGEXP '^[15][0-9]{3}$'\nGROUP BY ramal\nORDER BY total DESC;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        6832,
+        608
+      ],
+      "id": "b0ed1ff9-6f8c-49fa-8770-67e40f5d79d6",
+      "name": "Por Ramal",
+      "executeOnce": true,
+      "retryOnFail": true,
+      "credentials": {
+        "mySql": {
+          "id": "SUA_CREDENCIAL_MYSQL_ID",
+          "name": "asterisk-cdr"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ============================================================\n-- QUERY 4 — Top Número Externo por Setor (Entrada e Saída)\n-- Nó n8n: \"Top Externos\"\n-- Uma linha por (setor, tipo): o número externo que mais ligou\n-- para o setor (ENTRADA) e o número externo que o setor mais\n-- ligou (SAIDA), com a quantidade de ligações associada.\n-- Considera todas as tentativas (atendidas e não atendidas).\n-- ============================================================\n\n-- ── SUPORTE · ENTRADA — externo que mais ligou para o Suporte ──\n(SELECT 'suporte' AS setor, 'ENTRADA' AS tipo, externo, COUNT(*) AS qtd\nFROM (\n  SELECT\n    linkedid,\n    COALESCE(\n      SUBSTRING(SUBSTRING_INDEX(\n        MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n                 THEN dstchannel END), '@', 1), 7),\n      SUBSTRING(SUBSTRING_INDEX(MAX(dstchannel), '@', 1), 7)\n    )   AS ramal,\n    MAX(src)                                        AS externo\n  FROM cdr\n  WHERE calldate  >= '{{ $('Início').first().json.calldate_inicio }}'\n    AND calldate   < '{{ $('Início').first().json.calldate_fim }}'\n    AND dcontext   = 'ext-queues'\n    AND dstchannel REGEXP '^Local/1[0-9]{3}@'\n  GROUP BY linkedid\n) e\nWHERE ramal REGEXP '^1[0-9]{3}$'\n  AND externo IS NOT NULL AND externo <> ''\nGROUP BY externo\nORDER BY qtd DESC\nLIMIT 1)\n\nUNION ALL\n\n-- ── SUPORTE · SAÍDA — externo que o Suporte mais ligou ──────────\n(SELECT 'suporte' AS setor, 'SAIDA' AS tipo, dst AS externo, COUNT(*) AS qtd\nFROM (\n  SELECT linkedid, src, dst\n  FROM cdr\n  WHERE calldate >= '{{ $('Início').first().json.calldate_inicio }}'\n    AND calldate  < '{{ $('Início').first().json.calldate_fim }}'\n    AND dcontext  = 'from-internal'\n    AND src        REGEXP '^1[0-9]{3}$'\n    AND dst    NOT REGEXP '^[0-9]{1,5}$'\n  GROUP BY linkedid, src\n) s\nGROUP BY dst\nORDER BY qtd DESC\nLIMIT 1)\n\nUNION ALL\n\n-- ── NOC · ENTRADA — externo que mais ligou para o NOC ───────────\n(SELECT 'noc' AS setor, 'ENTRADA' AS tipo, externo, COUNT(*) AS qtd\nFROM (\n  SELECT\n    linkedid,\n    COALESCE(\n      SUBSTRING(SUBSTRING_INDEX(\n        MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n                 THEN dstchannel END), '@', 1), 7),\n      SUBSTRING(SUBSTRING_INDEX(MAX(dstchannel), '@', 1), 7)\n    )   AS ramal,\n    MAX(src)                                        AS externo\n  FROM cdr\n  WHERE calldate  >= '{{ $('Início').first().json.calldate_inicio }}'\n    AND calldate   < '{{ $('Início').first().json.calldate_fim }}'\n    AND dcontext   = 'ext-queues'\n    AND dstchannel REGEXP '^Local/5[0-9]{3}@'\n  GROUP BY linkedid\n) e\nWHERE ramal REGEXP '^5[0-9]{3}$'\n  AND externo IS NOT NULL AND externo <> ''\nGROUP BY externo\nORDER BY qtd DESC\nLIMIT 1)\n\nUNION ALL\n\n-- ── NOC · SAÍDA — externo que o NOC mais ligou ──────────────────\n(SELECT 'noc' AS setor, 'SAIDA' AS tipo, dst AS externo, COUNT(*) AS qtd\nFROM (\n  SELECT linkedid, src, dst\n  FROM cdr\n  WHERE calldate >= '{{ $('Início').first().json.calldate_inicio }}'\n    AND calldate  < '{{ $('Início').first().json.calldate_fim }}'\n    AND dcontext  = 'from-internal'\n    AND src        REGEXP '^5[0-9]{3}$'\n    AND dst    NOT REGEXP '^[0-9]{1,5}$'\n  GROUP BY linkedid, src\n) s\nGROUP BY dst\nORDER BY qtd DESC\nLIMIT 1)\n\nORDER BY setor, FIELD(tipo, 'ENTRADA', 'SAIDA');",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        7056,
+        608
+      ],
+      "id": "8b00ad22-3401-419e-a8c8-e1b239fb7aee",
+      "name": "Top Externos",
+      "executeOnce": true,
+      "retryOnFail": true,
+      "credentials": {
+        "mySql": {
+          "id": "SUA_CREDENCIAL_MYSQL_ID",
+          "name": "asterisk-cdr"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- ============================================================\n-- QUERY 5 — Volume por Dia e Setor (acumulado mensal)\n-- Nó n8n: \"Por Dia\"\n-- Uma linha por (setor, dia) com total e subtotal por tipo.\n-- \"dia\" é a data (YYYY-MM-DD) — o Code Node preenche com zero os\n-- dias do mês sem nenhuma ligação, cobrindo o mês inteiro.\n-- ============================================================\nSELECT\n  setor,\n  dia,\n  COUNT(*)                            AS total,\n  SUM(tipo = 'ENTRADA')               AS entrada,\n  SUM(tipo = 'SAIDA')                 AS saida,\n  SUM(tipo = 'INTERNO')               AS interno\nFROM (\n\n  SELECT\n    CASE WHEN ramal REGEXP '^1' THEN 'suporte'\n         WHEN ramal REGEXP '^5' THEN 'noc' END AS setor,\n    DATE(horario) AS dia, tipo\n  FROM (\n\n    SELECT\n      linkedid,\n      MIN(calldate)                                                              AS horario,\n      COALESCE(\n        SUBSTRING(SUBSTRING_INDEX(\n          MAX(CASE WHEN disposition = 'ANSWERED' AND billsec > 0\n                   THEN dstchannel END), '@', 1), 7),\n        SUBSTRING(SUBSTRING_INDEX(MAX(dstchannel), '@', 1), 7)\n      )                                                                        AS ramal,\n      'ENTRADA'                                                                  AS tipo\n    FROM cdr\n    WHERE calldate  >= '{{ $('Início').first().json.calldate_inicio }}'\n      AND calldate   < '{{ $('Início').first().json.calldate_fim }}'\n      AND dcontext   = 'ext-queues'\n      AND dstchannel REGEXP '^Local/[15][0-9]{3}@'\n    GROUP BY linkedid\n\n    UNION ALL\n\n    SELECT linkedid, MIN(calldate), src, 'SAIDA'\n    FROM cdr\n    WHERE calldate >= '{{ $('Início').first().json.calldate_inicio }}'\n      AND calldate  < '{{ $('Início').first().json.calldate_fim }}'\n      AND dcontext  = 'from-internal'\n      AND src        REGEXP '^[15][0-9]{3}$'\n      AND dst    NOT REGEXP '^[0-9]{1,5}$'\n    GROUP BY linkedid, src\n\n    UNION ALL\n\n    SELECT linkedid, MIN(calldate), src, 'INTERNO'\n    FROM cdr\n    WHERE calldate >= '{{ $('Início').first().json.calldate_inicio }}'\n      AND calldate  < '{{ $('Início').first().json.calldate_fim }}'\n      AND dcontext  = 'from-internal'\n      AND src        REGEXP '^[15][0-9]{3}$'\n      AND dst        REGEXP '^[0-9]{4}$'\n    GROUP BY linkedid, src\n\n  ) base\n  WHERE ramal REGEXP '^[15][0-9]{3}$'\n\n) t\nGROUP BY setor, dia\nORDER BY setor, dia;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        7280,
+        608
+      ],
+      "id": "13e79f77-01b3-4b5e-adb2-c3e02bf010c6",
+      "name": "Por Dia",
+      "executeOnce": true,
+      "retryOnFail": true,
+      "credentials": {
+        "mySql": {
+          "id": "SUA_CREDENCIAL_MYSQL_ID",
+          "name": "asterisk-cdr"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT setor, usuario, ramal_fixo, ramal_movel\nFROM ramais_equipe;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        7504,
+        608
+      ],
+      "id": "1eeece0c-0430-49a2-9c51-e1b0c2b5a562",
+      "name": "Ramais Equipe",
+      "executeOnce": true,
+      "retryOnFail": true,
+      "credentials": {
+        "postgres": {
+          "id": "SUA_CREDENCIAL_POSTGRES_ID",
+          "name": "banco de dados"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// Code Node — \"Monta Sheet Row (por Setor)\" — NÚCLEO ÚNICO\n// Substitui os 3 Code Nodes (diário/semanal/mensal) por um só.\n// O período em execução vem do trigger \"Início\":\n//   periodo: 'diario' | 'semanal' | 'mensal'\n//   calldate_inicio / calldate_fim: 'YYYY-MM-DD' (limite inferior\n//     inclusivo / superior exclusivo, os mesmos usados nas queries)\n//   data_br / data_iso: já formatados pelo fluxo de agendamento\n//   tab_url: aba de destino no Sheets\n// Nós de entrada fixos: \"Resumo Geral\", \"Por Hora\", \"Por Ramal\",\n//                       \"Top Externos\", \"Por Dia\", \"Ramais Equipe\"\n// \"Por Dia\" sempre roda (mesmo no diário, onde vira 1 linha\n// irrelevante) — evita ramificação (Switch/IF) só para isso.\n// ============================================================\n\nconst SETORES = [\n  { chave: 'suporte', nome: 'Suporte Técnico', prefixo: '1' },\n  { chave: 'noc',     nome: 'NOC',             prefixo: '5' },\n];\nconst TOP_RAMAIS_LIMIT = 20;\nconst DIAS_SEMANA_LABELS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];\n\nconst inicio  = $('Início').first().json;\nconst periodo = inicio.periodo;\n\nconst resumoRows = $('Resumo Geral').all().map(i => i.json);\nconst horaRows   = $('Por Hora').all().map(i => i.json);\nconst ramalRows  = $('Por Ramal').all().map(i => i.json);\nconst topExtRows = $('Top Externos').all().map(i => i.json);\nconst diaRows    = $('Por Dia').all().map(i => i.json); // setor, dia, total, entrada, saida, interno\nconst nomesRows  = $('Ramais Equipe').all().map(i => i.json);\nconst contatosRows = $('Contatos Asterisk').all().map(i => i.json); // number, displayname\n\nfunction n(v) { return Number(v) || 0; }\nfunction pad(v) { return String(v).padStart(2, '0'); }\n\nconst nomePorRamal = {};\nnomesRows.forEach(r => {\n  if (r.ramal_fixo)  nomePorRamal[String(r.ramal_fixo)]  = r.usuario;\n  if (r.ramal_movel) nomePorRamal[String(r.ramal_movel)] = r.usuario;\n});\n\n// ── Lookup número externo → nome do contato (Contact Manager do\n// Asterisk) — números salvos lá têm formatos inconsistentes (com/sem\n// +55, com/sem DDD), então casa pelos últimos 8 dígitos.\nconst nomePorNumero = {};\ncontatosRows.forEach(r => {\n  const digitos = String(r.number || '').replace(/\\D/g, '');\n  if (digitos.length >= 8) {\n    const chave = digitos.slice(-8);\n    if (!nomePorNumero[chave]) nomePorNumero[chave] = r.displayname;\n  }\n});\nfunction nomeContato(numero) {\n  const digitos = String(numero || '').replace(/\\D/g, '');\n  if (digitos.length < 8) return '';\n  return nomePorNumero[digitos.slice(-8)] || '';\n}\n\n// ── Lista de dias do período (calldate_inicio inclusivo .. calldate_fim\n//    exclusivo) — usada tanto pelo semanal (rotulado por dia da semana)\n//    quanto pelo mensal (rotulado por dd/MM). No diário essa lista tem\n//    1 posição e simplesmente não é usada no HTML do relatório.\nconst inicioData = new Date(inicio.calldate_inicio + 'T00:00:00');\nconst fimData    = new Date(inicio.calldate_fim + 'T00:00:00');\nconst numDias    = Math.max(1, Math.round((fimData - inicioData) / 86400000));\nconst listaDias  = Array.from({ length: numDias }, (_, i) => {\n  const d = new Date(inicioData);\n  d.setDate(inicioData.getDate() + i);\n  return d;\n});\n\nconst itens = SETORES.map(setor => {\n\n  const resumoSetor = Object.fromEntries(\n    resumoRows.filter(r => r.setor === setor.chave).map(r => [r.tipo, r])\n  );\n  const ent  = resumoSetor['ENTRADA'] || {};\n  const sai  = resumoSetor['SAIDA']   || {};\n  const int_ = resumoSetor['INTERNO'] || {};\n\n  const topExtSetor = Object.fromEntries(\n    topExtRows.filter(r => r.setor === setor.chave).map(r => [r.tipo, r])\n  );\n  const topEntrada = topExtSetor['ENTRADA'] || {};\n  const topSaida   = topExtSetor['SAIDA']   || {};\n\n  const entradaTotal    = n(ent.total);\n  const entradaAtend    = n(ent.atendidas);\n  const entradaNaoAtend = n(ent.nao_atendidas);\n  const saidaTotal      = n(sai.total);\n  const saidaAtend      = n(sai.atendidas);\n  const saidaNaoAtend   = n(sai.nao_atendidas);\n  const internoTotal    = n(int_.total);\n  const internoAtend    = n(int_.atendidas);\n\n  const totalGeral = entradaTotal + saidaTotal + internoTotal;\n  const totalAtend = entradaAtend + saidaAtend + internoAtend;\n  const pct        = totalGeral > 0 ? Math.round((totalAtend / totalGeral) * 100) : 0;\n\n  const horaMap = Object.fromEntries(\n    horaRows.filter(r => r.setor === setor.chave).map(r => [n(r.hora), r])\n  );\n  const horas = Array.from({ length: 24 }, (_, i) => {\n    const r = horaMap[i] || {};\n    return { total: n(r.total), entrada: n(r.entrada), saida: n(r.saida), interno: n(r.interno) };\n  });\n\n  // Ramais deste setor — \"Por Ramal\" só atribui ENTRADA a um ramal\n  // quando ele de fato atendeu (chamadas que ninguém atendeu tocam\n  // vários ramais ao mesmo tempo e não têm dono real).\n  const ramaisBase = ramalRows\n    .filter(r => String(r.ramal).startsWith(setor.prefixo))\n    .filter((r, idx, arr) => arr.findIndex(x => x.ramal === r.ramal) === idx)\n    .map(r => ({\n      ramal:          r.ramal,\n      nome:           nomePorRamal[String(r.ramal)] || '',\n      entrada:        n(r.entrada_total),\n      entrada_atend:  n(r.entrada_atendidas),\n      entrada_media:  n(r.entrada_media_fala_seg),\n      saida:          n(r.saida_total),\n      saida_atend:    n(r.saida_atendidas),\n      saida_media:    n(r.saida_media_fala_seg),\n      interno:        n(r.interno_total),\n      interno_atend:  n(r.interno_atendidas),\n      interno_media:  n(r.interno_media_fala_seg),\n    }));\n\n  // Linha extra: chamadas de entrada não atendidas por NENHUM ramal\n  // (equivale a entradaNaoAtend — todo \"não atendida\" de entrada, por\n  // definição, não teve ramal que respondesse). Saída/Interno sempre\n  // têm um ramal real de origem, não têm equivalente aqui.\n  if (entradaNaoAtend > 0) {\n    ramaisBase.push({\n      ramal: 'Não atendida por nenhum ramal', nome: '',\n      entrada: entradaNaoAtend, entrada_atend: 0, entrada_media: 0,\n      saida: 0, saida_atend: 0, saida_media: 0,\n      interno: 0, interno_atend: 0, interno_media: 0,\n    });\n  }\n\n  const ramaisSetor = ramaisBase\n    .sort((a, b) => (n(b.entrada) + n(b.saida) + n(b.interno)) -\n                    (n(a.entrada) + n(a.saida) + n(a.interno)))\n    .slice(0, TOP_RAMAIS_LIMIT);\n\n  const linha = {\n    setor: setor.chave, setor_nome: setor.nome,\n    data: inicio.data_br, data_iso: inicio.data_iso,\n\n    total_geral: totalGeral, total_atendidas: totalAtend,\n    total_nao_atendidas: totalGeral - totalAtend, pct_atendimento: pct,\n\n    entrada_total: entradaTotal, entrada_atendidas: entradaAtend,\n    entrada_nao_atendidas: entradaNaoAtend, entrada_media_fala: n(ent.media_fala_seg),\n\n    saida_total: saidaTotal, saida_atendidas: saidaAtend,\n    saida_nao_atendidas: saidaNaoAtend, saida_media_fala: n(sai.media_fala_seg),\n\n    interno_total: internoTotal, interno_atendidas: internoAtend,\n    interno_media_fala: n(int_.media_fala_seg),\n\n    horas_json:         JSON.stringify(horas.map(h => h.total)),\n    horas_entrada_json: JSON.stringify(horas.map(h => h.entrada)),\n    horas_saida_json:   JSON.stringify(horas.map(h => h.saida)),\n    horas_interno_json: JSON.stringify(horas.map(h => h.interno)),\n\n    ramais_json: JSON.stringify(ramaisSetor),\n\n    top_entrada_numero: topEntrada.externo || '', top_entrada_qtd: n(topEntrada.qtd),\n    top_saida_numero:   topSaida.externo   || '', top_saida_qtd:   n(topSaida.qtd),\n  };\n\n  if (periodo === 'semanal' || periodo === 'mensal') {\n    const diaMap = Object.fromEntries(\n      diaRows.filter(r => r.setor === setor.chave).map(r => [String(r.dia).slice(0, 10), r])\n    );\n    const dias = listaDias.map(d => {\n      const iso = d.toISOString().slice(0, 10);\n      const r = diaMap[iso] || {};\n      return {\n        labelDia:    pad(d.getDate()) + '/' + pad(d.getMonth() + 1),\n        labelSemana: DIAS_SEMANA_LABELS[(d.getDay() + 6) % 7], // getDay(): 0=Dom..6=Sáb -> 0=Seg..6=Dom\n        total:   n(r.total), entrada: n(r.entrada), saida: n(r.saida), interno: n(r.interno),\n      };\n    });\n\n    if (periodo === 'semanal') {\n      linha.dias_semana_labels_json  = JSON.stringify(dias.map(x => x.labelSemana));\n      linha.dias_semana_json         = JSON.stringify(dias.map(x => x.total));\n      linha.dias_semana_entrada_json = JSON.stringify(dias.map(x => x.entrada));\n      linha.dias_semana_saida_json   = JSON.stringify(dias.map(x => x.saida));\n      linha.dias_semana_interno_json = JSON.stringify(dias.map(x => x.interno));\n    } else {\n      linha.dias_labels_json  = JSON.stringify(dias.map(x => x.labelDia));\n      linha.dias_json         = JSON.stringify(dias.map(x => x.total));\n      linha.dias_entrada_json = JSON.stringify(dias.map(x => x.entrada));\n      linha.dias_saida_json   = JSON.stringify(dias.map(x => x.saida));\n      linha.dias_interno_json = JSON.stringify(dias.map(x => x.interno));\n    }\n  }\n\n  linha.top_entrada_nome = nomeContato(topEntrada.externo);\n  linha.top_saida_nome   = nomeContato(topSaida.externo);\n\n  return { json: linha };\n});\n\nreturn itens;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7728,
+        608
+      ],
+      "id": "7f7ef913-a5b0-4544-941d-56ddcc3f960f",
+      "name": "Monta Sheet Row"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1Czmv15I2Kt46A9mhLuUBRFasL0sCOBUi23mso9BamvU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "={{ $('Início').first().json.tab_url }}",
+          "mode": "url"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "setor",
+              "displayName": "setor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "setor_nome",
+              "displayName": "setor_nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data_iso",
+              "displayName": "data_iso",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_geral",
+              "displayName": "total_geral",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_atendidas",
+              "displayName": "total_atendidas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_nao_atendidas",
+              "displayName": "total_nao_atendidas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pct_atendimento",
+              "displayName": "pct_atendimento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "entrada_total",
+              "displayName": "entrada_total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "entrada_atendidas",
+              "displayName": "entrada_atendidas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "entrada_nao_atendidas",
+              "displayName": "entrada_nao_atendidas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "entrada_media_fala",
+              "displayName": "entrada_media_fala",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "saida_total",
+              "displayName": "saida_total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "saida_atendidas",
+              "displayName": "saida_atendidas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "saida_nao_atendidas",
+              "displayName": "saida_nao_atendidas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "saida_media_fala",
+              "displayName": "saida_media_fala",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "interno_total",
+              "displayName": "interno_total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "interno_atendidas",
+              "displayName": "interno_atendidas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "interno_media_fala",
+              "displayName": "interno_media_fala",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "horas_json",
+              "displayName": "horas_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "horas_entrada_json",
+              "displayName": "horas_entrada_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "horas_saida_json",
+              "displayName": "horas_saida_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "horas_interno_json",
+              "displayName": "horas_interno_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ramais_json",
+              "displayName": "ramais_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "top_entrada_numero",
+              "displayName": "top_entrada_numero",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "top_entrada_qtd",
+              "displayName": "top_entrada_qtd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "top_saida_numero",
+              "displayName": "top_saida_numero",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "top_saida_qtd",
+              "displayName": "top_saida_qtd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "top_entrada_nome",
+              "displayName": "top_entrada_nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "top_saida_nome",
+              "displayName": "top_saida_nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        7952,
+        608
+      ],
+      "id": "39b1b4e9-61ce-4676-b870-444656d09d1d",
+      "name": "Adicionar linha do relatório",
+      "retryOnFail": true,
+      "credentials": {
+        "googleApi": {
+          "id": "SUA_CREDENCIAL_GOOGLE_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=-- ============================================================\n-- QUERY 0B — Contatos Asterisk (Contact Manager / FreePBX)\n-- Nó n8n: \"Contatos Asterisk\"\n-- Roda no banco `asterisk` (config do FreePBX), NÃO no CDR — mas é\n-- a mesma instância MySQL, então dá pra usar a mesma credencial do\n-- CDR, só referenciando o banco explicitamente (asterisk.tabela).\n-- Tabela estática (não depende do período do relatório).\n-- Números salvos no Contact Manager têm formatos inconsistentes\n-- (com/sem +55, com/sem DDD) — a normalização/match por sufixo é\n-- feita no Code Node, não aqui.\n-- ============================================================\nSELECT\n  n.number,\n  e.displayname\nFROM asterisk.contactmanager_entry_numbers n\nJOIN asterisk.contactmanager_group_entries e ON e.id = n.entryid\nWHERE n.number IS NOT NULL AND n.number <> '';",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        7504,
+        816
+      ],
+      "id": "70f6d168-662d-485c-8e45-6258a1947279",
+      "name": "Contatos Asterisk",
+      "executeOnce": true,
+      "retryOnFail": true,
+      "credentials": {
+        "mySql": {
+          "id": "SUA_CREDENCIAL_MYSQL_ID",
+          "name": "asterisk-cdr"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Início": [
+      {
+        "json": {
+          "periodo": "diario",
+          "calldate_inicio": "2026-07-08",
+          "calldate_fim": "2026-07-09",
+          "data_br": "08/07/2026",
+          "data_iso": "2026-07-08",
+          "tab_url": "https://docs.google.com/spreadsheets/d/SEU_SPREADSHEET_ID/edit?gid=SEU_GID_DIARIO#gid=SEU_GID_DIARIO"
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Início": {
+      "main": [
+        [
+          {
+            "node": "Apagar linhas anteriores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apagar linhas anteriores": {
+      "main": [
+        [
+          {
+            "node": "Resumo Geral",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumo Geral": {
+      "main": [
+        [
+          {
+            "node": "Por Hora",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Por Hora": {
+      "main": [
+        [
+          {
+            "node": "Por Ramal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Por Ramal": {
+      "main": [
+        [
+          {
+            "node": "Top Externos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Top Externos": {
+      "main": [
+        [
+          {
+            "node": "Por Dia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Por Dia": {
+      "main": [
+        [
+          {
+            "node": "Ramais Equipe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ramais Equipe": {
+      "main": [
+        [
+          {
+            "node": "Contatos Asterisk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Monta Sheet Row": {
+      "main": [
+        [
+          {
+            "node": "Adicionar linha do relatório",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contatos Asterisk": {
+      "main": [
+        [
+          {
+            "node": "Monta Sheet Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "akaImKErHyzNLJa6",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true
+  },
+  "versionId": "c994f2d2-3454-47ec-9c2e-19c97b3aed6e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f5a9c31f3b685e38bd1e57068c523fe757e2193378bf47d59177595a713027ab"
+  },
+  "id": "SEU_WORKFLOW_ID_NUCLEO",
+  "tags": []
+}

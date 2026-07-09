@@ -1,0 +1,18 @@
+# Configuração local do Claude Code — contém credenciais de banco/SSH
+# usadas só neste ambiente de desenvolvimento, nunca deve ser versionada.
+.claude/settings.local.json
+
+# Valores reais (credenciais, IDs de planilha/pasta/credencial n8n,
+# e-mails, nomes) que foram substituídos por placeholders nos arquivos
+# versionados. Mantido só localmente como referência.
+segredos/
+
+# Artefatos de execução (PDFs gerados, exports de teste, dumps de CDR)
+temp/
+*.pdf
+*.log
+
+# Cópia de segurança espelhada (contém as mesmas credenciais/IDs reais
+# dos arquivos de trabalho, mantida só como recuperação local) — não
+# sobe pro repositório.
+backup/
